@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Language Translator</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="card">
+    <h1>Language Translator</h1>
+    <p class="subtitle">Translate text between multiple languages instantly.</p>
+
+    <!-- Language selectors -->
+    <div class="lang-row">
+      <select id="sourceLang" aria-label="Source language"></select>
+      <button id="swapBtn" class="icon-btn" title="Swap languages" aria-label="Swap languages">⇄</button>
+      <select id="targetLang" aria-label="Target language"></select>
+    </div>
+
+    <!-- Input / output boxes -->
+    <div class="boxes">
+      <div class="box">
+        <textarea id="inputText" maxlength="500" placeholder="Enter text to translate..."></textarea>
+        <div class="counter"><span id="charCount">0</span> / 500</div>
+      </div>
+      <div class="box">
+        <textarea id="outputText" readonly placeholder="Translation will appear here..."></textarea>
+        <div class="loader" id="loader" hidden><span></span><span></span><span></span></div>
+      </div>
+    </div>
+
+    <!-- Romanized reading of the translation (shown only when available) -->
+    <p id="pronunciation" class="pronunciation" hidden></p>
+
+    <p id="message" class="message" role="alert"></p>
+
+    <!-- Action buttons -->
+    <div class="actions">
+      <button id="translateBtn" class="btn primary">Translate</button>
+      <button id="micBtn" class="btn">🎤 Speak</button>
+      <button id="copyBtn" class="btn">Copy Translation</button>
+      <button id="speakBtn" class="btn">🔊 Listen</button>
+      <button id="stopBtn" class="btn">⏹ Stop Speech</button>
+      <button id="clearBtn" class="btn danger">Clear</button>
+    </div>
+  </main>
+
+  <footer>Developed for Internship Project</footer>
+  <script src="script.js"></script>
+</body>
+</html>
