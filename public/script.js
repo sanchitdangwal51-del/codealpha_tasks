@@ -37,19 +37,25 @@ const translateBtn = $('translateBtn');
 const pronunciationBox = $('pronunciation');
 
 // Show or hide the pronunciation (romanized text) box
-function setPronunciation(text) {
+function setPronunciation(text, approximate = false) {
   pronunciationBox.textContent = text || '';
+  pronunciationBox.dataset.approximate = approximate ? 'true' : 'false';
   pronunciationBox.hidden = !text;
 }
 
 // Fill dropdowns
-sourceLang.add(new Option('Auto Detect', 'Autodetect'));
+const autoDetectOption = new Option('Auto Detect', 'Autodetect');
+sourceLang.add(autoDetectOption);
 for (const [code, name] of Object.entries(LANGUAGES)) {
   sourceLang.add(new Option(name, code));
   targetLang.add(new Option(name + (NO_ONLINE_VOICE.has(code) ? ' 🔇' : ''), code));
 }
 sourceLang.value = 'Autodetect';
 targetLang.value = 'hi';
+
+function showDetectedLanguage(name = '') {
+  autoDetectOption.textContent = name ? `Auto Detect (${name})` : 'Auto Detect';
+}
 
 function showMessage(text, type = '') {
   message.textContent = text;
@@ -62,7 +68,13 @@ function setLoading(isLoading) {
 }
 
 // Character counter
-inputText.addEventListener('input', () => { charCount.textContent = inputText.value.length; });
+inputText.addEventListener('input', () => {
+  charCount.textContent = inputText.value.length;
+  showDetectedLanguage();
+});
+sourceLang.addEventListener('change', () => {
+  if (sourceLang.value !== 'Autodetect') showDetectedLanguage();
+});
 
 // Translate
 async function translate() {
@@ -79,16 +91,22 @@ async function translate() {
     const res = await fetch('/api/translate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, source: sourceLang.value, target: targetLang.value })
+      body: JSON.stringify({
+        text,
+        source: sourceLang.value,
+        target: targetLang.value,
+        needPronunciation: NO_ONLINE_VOICE.has(targetLang.value)
+      })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Translation failed.');
     outputText.value = data.translation;
-    setPronunciation(data.pronunciation);
+    setPronunciation(data.pronunciation, data.pronunciationApproximate);
 
     // Auto Detect: tell the user which language was found
     const detectedCode = sourceLang.value === 'Autodetect' ? data.detected : '';
     const detectedName = detectedCode ? (LANGUAGES[detectedCode] || detectedCode) : '';
+    showDetectedLanguage(detectedName);
     if (detectedCode && detectedCode.toLowerCase() === targetLang.value.toLowerCase()) {
       // The text is already in the target language, so the output looks the same as the input
       showMessage(`Your text is already in ${detectedName}. Choose a different target language.`, 'error');
@@ -128,6 +146,7 @@ $('swapBtn').addEventListener('click', () => {
     sourceLang.value = oldTarget;
     targetLang.value = oldSource;
   }
+  showDetectedLanguage();
   [inputText.value, outputText.value] = [outputText.value, inputText.value];
   setPronunciation('');
   charCount.textContent = inputText.value.length;
@@ -293,6 +312,7 @@ if (!SpeechRecognition) {
 // Clear
 $('clearBtn').addEventListener('click', () => {
   inputText.value = ''; outputText.value = ''; charCount.textContent = 0;
+  showDetectedLanguage();
   setPronunciation('');
   stopSpeech();
   showMessage('');

@@ -2,12 +2,42 @@
 require('dotenv').config();
 const express = require('express');
 const path = require('path');
+const { phonemize } = require('phonemizer');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+const ENGLISH_WORDS = new Set([
+  'and', 'are', 'because', 'but', 'do', 'does', 'from', 'have', 'hello', 'how',
+  'i', 'is', 'it', 'my', 'name', 'not', 'please', 'thank', 'the', 'this', 'to',
+  'we', 'what', 'when', 'where', 'with', 'you', 'your'
+]);
+
+function hasClearEnglishWords(text) {
+  const words = text.toLowerCase().match(/\b[a-z]+\b/g) || [];
+  return words.filter(word => ENGLISH_WORDS.has(word)).length >= 2;
+}
+
+function ipaToEnglishLetters(ipa) {
+  const phonemeSpellings = [
+    ['ɡ', 'g'], ['j', 'y'],
+    ['t͡ʃ', 'ch'], ['d͡ʒ', 'j'], ['tʃ', 'ch'], ['dʒ', 'j'],
+    ['aɪ', 'eye'], ['eɪ', 'ay'], ['ɔɪ', 'oy'], ['aʊ', 'ow'], ['oʊ', 'oh'],
+    ['iː', 'ee'], ['uː', 'oo'], ['ɑː', 'ah'], ['ɔː', 'aw'], ['ɜː', 'ur'],
+    ['ɝ', 'ur'], ['ɚ', 'er'], ['æ', 'a'], ['ɛ', 'eh'], ['ɪ', 'i'],
+    ['ʊ', 'oo'], ['ʌ', 'uh'], ['ə', 'uh'], ['ɑ', 'ah'], ['ɔ', 'aw'],
+    ['ɒ', 'o'], ['ʃ', 'sh'], ['ʒ', 'zh'], ['θ', 'th'], ['ð', 'th'],
+    ['ŋ', 'ng'], ['ɹ', 'r']
+  ];
+  let result = ipa;
+  for (const [phoneme, spelling] of phonemeSpellings) {
+    result = result.split(phoneme).join(spelling);
+  }
+  return result.replace(/[ˈˌːˑ]/g, '').replace(/\s+/g, ' ').trim();
+}
 
 // ----- Translation provider 1: Google (more accurate) -----
 // Returns { translation, pronunciation, detected }. Pronunciation is the romanized (English-letter)
@@ -21,9 +51,24 @@ async function googleTranslate(text, source, target) {
   });
   params.append('dt', 't');    // translated text
   params.append('dt', 'rm');   // romanization (pronunciation)
-  const res = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`);
+  let res = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`);
   if (!res.ok) throw new Error(`Google responded with status ${res.status}`);
-  const data = await res.json();
+  let data = await res.json();
+
+  // Google can mistake English written with names for Latin-script Hindi (Hinglish).
+  if (
+    source === 'Autodetect' &&
+    data[2] === 'hi' &&
+    data[6] < 0.5 &&
+    data[8]?.[3]?.[0] === 'hi-Latn' &&
+    hasClearEnglishWords(text)
+  ) {
+    params.set('sl', 'en');
+    res = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`);
+    if (!res.ok) throw new Error(`Google responded with status ${res.status}`);
+    data = await res.json();
+  }
+
   const parts = data[0] || [];
   const translation = parts.map(part => part[0]).filter(Boolean).join('');
 
@@ -55,13 +100,13 @@ async function myMemoryTranslate(text, source, target) {
 
 // POST /api/translate  { text, source, target }
 app.post('/api/translate', async (req, res) => {
-  const { text, source = 'Autodetect', target } = req.body || {};
+  const { text, source = 'Autodetect', target, needPronunciation } = req.body || {};
 
   if (typeof text !== 'string' || !text.trim()) return res.status(400).json({ error: 'Please enter some text to translate.' });
   if (text.length > 500)     return res.status(400).json({ error: 'Text is too long (max 500 characters).' });
   if (!target)               return res.status(400).json({ error: 'Please choose a target language.' });
 
-  let translation = '', pronunciation = '', detected = '';
+  let translation = '', pronunciation = '', pronunciationApproximate = false, detected = '';
   try {
     ({ translation, pronunciation, detected } = await googleTranslate(text, source, target));
   } catch (err) {
@@ -77,7 +122,17 @@ app.post('/api/translate', async (req, res) => {
   if (!translation || !translation.trim()) {
     return res.status(404).json({ error: 'No translation found. Please check your spelling and try again.' });
   }
-  res.json({ translation, pronunciation, detected });
+  if (!pronunciation && needPronunciation === true &&
+      !/[^\p{Script=Latin}\p{N}\p{P}\p{Z}\p{S}]/u.test(translation)) {
+    try {
+      const ipa = await phonemize(translation, 'en-us');
+      pronunciation = ipaToEnglishLetters(ipa.join(' '));
+      pronunciationApproximate = Boolean(pronunciation);
+    } catch (err) {
+      console.error('Pronunciation generation failed:', err.message);
+    }
+  }
+  res.json({ translation, pronunciation, pronunciationApproximate, detected });
 });
 
 // GET /api/tts?text=...&lang=hi  -> returns MP3 audio of the text

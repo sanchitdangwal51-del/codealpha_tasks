@@ -26,7 +26,7 @@ A responsive web application that translates text between **104 languages**. It 
 ## ✨ Features
 
 - Translate text between 104 languages
-- **Auto Detect** source language, and the detected language is shown after translating
+- **Auto Detect** source language, with the detected language shown in the source dropdown after translating
 - **Swap Languages** button (also swaps the text)
 - **Copy Translation** to the clipboard
 - **Clear** button to reset everything
@@ -152,10 +152,11 @@ The browser never talks to the translation services directly. It always goes thr
 | `require('dotenv').config()` | Loads settings from `.env` (for example `PORT`). |
 | `express.static('public')` | Serves the frontend files, so opening `http://localhost:3000` shows the app. |
 | `express.json()` | Lets the server read JSON sent by the browser. |
-| `googleTranslate()` | Calls Google's translate endpoint. Sends the text, source (`auto` for Auto Detect) and target. Asks for two things: the translated text (`dt=t`) and the romanized reading (`dt=rm`). It returns the translation, the pronunciation and the detected language code. |
+| `googleTranslate()` | Calls Google's translate endpoint. Sends the text, source (`auto` for Auto Detect) and target. Asks for two things: the translated text (`dt=t`) and the romanized reading (`dt=rm`). If Google reports low-confidence Latin-script Hindi for text containing clear English words, it retries as English to avoid treating English as Hinglish. It returns the translation, pronunciation and detected language code. |
+| Pronunciation fallback | Voice-unavailable targets use Google's romanization when available. For Latin-script translations without romanization, the local phonemizer creates an approximate English-style sound-out; the UI labels it as approximate. |
 | Pronunciation filter | The romanized text is kept only if the translation uses a non-Latin script. For Latin-script languages the text is already readable. |
 | `myMemoryTranslate()` | Backup provider. Used only if Google fails. |
-| `POST /api/translate` | Checks the input (must be text, not empty, at most 500 characters, target language required). Tries Google first, then MyMemory. Returns `{ translation, pronunciation, detected }`. |
+| `POST /api/translate` | Checks the input (must be text, not empty, at most 500 characters, target language required). Tries Google first, then MyMemory. Returns `{ translation, pronunciation, pronunciationApproximate, detected }`. |
 | `GET /api/tts` | Fetches an MP3 of the text from Google's speech service and sends it to the browser. The text is cut to 200 characters per request. |
 | `app.listen(PORT)` | Starts the server on port 3000 (or the `PORT` from `.env`). |
 
@@ -191,7 +192,7 @@ The page has a card with these parts. The `id` values are used by `script.js`.
 | `NO_ONLINE_VOICE` | Languages with no online voice (found with `check-voices.js`). They get a 🔇 mark in the target list. |
 | `showMessage()` | Shows a green success or red error message. |
 | `setLoading()` | Shows the loading dots and disables the Translate button while waiting. |
-| `translate()` | Checks the input, sends it to `/api/translate`, then shows the translation, the pronunciation and the detected language. It ignores extra clicks while a translation is running. If the detected language equals the target, it tells the user to choose a different target. |
+| `translate()` | Checks the input, sends it to `/api/translate`, then shows the translation, the pronunciation and the detected language in the Auto Detect source option. For voice-unavailable target languages, it requests a pronunciation fallback if Google has none. The option remains set to Auto Detect, and its detected label resets when the input changes. It ignores extra clicks while a translation is running. If the detected language equals the target, it tells the user to choose a different target. |
 | Enter shortcut | **Enter** calls `translate()`. **Shift + Enter** adds a new line. |
 | Swap button | Swaps the two languages and the two texts. With Auto Detect it uses the old target as the new source. |
 | Copy button | Copies the translation with the Clipboard API. |
@@ -216,16 +217,16 @@ Run `node check-voices.js`. It asks Google's speech service for a short sample i
 Request body:
 
 ```json
-{ "text": "Hello, how are you?", "source": "Autodetect", "target": "hi" }
+{ "text": "Good morning, how are you?", "source": "Autodetect", "target": "st", "needPronunciation": true }
 ```
 
 Response:
 
 ```json
-{ "translation": "...", "pronunciation": "...", "detected": "en" }
+{ "translation": "...", "pronunciation": "...", "pronunciationApproximate": true, "detected": "en" }
 ```
 
-`pronunciation` is an empty string when it is not needed. `detected` is the language code Google found.
+`needPronunciation` requests an English-letter fallback for Latin-script output when Google's romanization is unavailable. `pronunciationApproximate` marks this English-style sound-out as approximate. `pronunciation` is empty when no guide is available; `detected` is the language code Google found.
 
 ### `GET /api/tts?text=Hello&lang=en`
 
